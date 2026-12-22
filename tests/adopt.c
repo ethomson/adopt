@@ -1581,3 +1581,100 @@ void test_adopt__required_choices_are_one_group(void)
 	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, adopt_parse(&result, specs, args, 0, ADOPT_PARSE_DEFAULT));
 	cl_assert_equal_p(&specs[0], result.spec);
 }
+
+void test_adopt__lone_dash(void)
+{
+	int foo = 0;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo", 'f', &foo, 1 },
+		{ 0 }
+	};
+
+	char *args[] = { "-", "-f", "-" };
+	adopt_expected expected[] = {
+		{ NULL, "-" },
+		{ &specs[0], NULL },
+		{ NULL, "-" },
+	};
+
+	/* A "-" alone is an argument, not an option */
+	test_parse(specs, args, 3, expected, 3);
+	cl_assert_equal_i(1, foo);
+}
+
+void test_adopt__lone_dash_is_arg(void)
+{
+	int foo = 0;
+	char *msg = NULL, *file = NULL, **argz = NULL;
+	adopt_opt result;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo",  'f', &foo,  1 },
+		{ ADOPT_TYPE_VALUE,  "msg",  'm', &msg,  0 },
+		{ ADOPT_TYPE_LITERAL },
+		{ ADOPT_TYPE_ARG,    "file", 0,   &file, 0, ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_ARGS,   "argz", 0,   &argz, 0 },
+		{ 0 }
+	};
+
+	char *args1[] = { "-f", "-", "-" };
+	char *args2[] = { "-m", "-", "x" };
+	char *args3[] = { "--", "-" };
+
+	/* It fills the arguments, in order */
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, args1, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(1, foo);
+	cl_assert_equal_s("-", file);
+	cl_assert(argz);
+	cl_assert_equal_s("-", argz[0]);
+	cl_assert_equal_i(1, result.args_len);
+
+	/* It can be the value of an option */
+	file = NULL;
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, args2, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_s("-", msg);
+	cl_assert_equal_s("x", file);
+
+	/* And it's still an argument after "--" */
+	file = NULL;
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, args3, 2, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_s("-", file);
+}
+
+void test_adopt__parse_options_gnustyle_lone_dash(void)
+{
+	int foo = 0;
+	char *bar = NULL, **argz = NULL;
+	char **args;
+	adopt_opt result;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo", 'f', &foo,  'f' },
+		{ ADOPT_TYPE_VALUE,  "bar", 'b', &bar,   0  },
+		{ ADOPT_TYPE_ARGS,   "argz", 0,  &argz,  0  },
+		{ 0 },
+	};
+
+	/* allocate so that `adopt_parse` can reorder things */
+	cl_assert(args = malloc(sizeof(char *) * 5));
+	args[0] = "-";
+	args[1] = "-f";
+	args[2] = "one";
+	args[3] = "-b";
+	args[4] = "-";
+
+	cl_must_pass(adopt_parse(&result, specs, args, 5, ADOPT_PARSE_GNU));
+
+	/* A "-" stays among the arguments, unless it's a value */
+	cl_assert_equal_i(ADOPT_STATUS_DONE, result.status);
+	cl_assert_equal_i(2, result.args_len);
+
+	cl_assert_equal_i('f', foo);
+	cl_assert_equal_s("-", bar);
+	cl_assert(argz);
+	cl_assert_equal_s("-", argz[0]);
+	cl_assert_equal_s("one", argz[1]);
+
+	free(args);
+}

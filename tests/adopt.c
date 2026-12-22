@@ -1489,3 +1489,95 @@ void test_adopt__repeatable_too_many_values(void)
 	cl_assert_equal_p(&specs[0], result.spec);
 	cl_assert_equal_p(NULL, lines[ADOPT_REPEATABLE_SIZE - 1]);
 }
+
+void test_adopt__required_groups(void)
+{
+	int foo = 0, verbose = 0;
+	char *bar = NULL, *first = NULL, *second = NULL;
+	adopt_opt result;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_ARG,    "first",   0,  &first,    0,  ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_SWITCH, "verbose", 'v', &verbose, 1,  0 },
+		{ ADOPT_TYPE_SWITCH, "foo",     'f', &foo,     1,  ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_VALUE,  "bar",     'b', &bar,     0,  ADOPT_USAGE_CHOICE },
+		{ ADOPT_TYPE_ARG,    "second",  0,  &second,   0,  ADOPT_USAGE_REQUIRED },
+		{ 0 },
+	};
+
+	char *all1[] = { "one", "-f", "two" };
+	char *all2[] = { "one", "-v", "--bar=x", "two" };
+	char *no_choice[] = { "one", "-v", "two" };
+	char *no_second[] = { "one", "-b", "x" };
+	char *none[] = { "-v" };
+
+	/* Each group is given, by any of its choices */
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, all1, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, all2, 4, ADOPT_PARSE_DEFAULT));
+
+	/* The first group that is not given is reported */
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, adopt_parse(&result, specs, no_choice, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_p(&specs[2], result.spec);
+
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, adopt_parse(&result, specs, no_second, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_p(&specs[4], result.spec);
+
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, adopt_parse(&result, specs, none, 1, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_p(&specs[0], result.spec);
+}
+
+void test_adopt__required_groups_max(void)
+{
+	adopt_spec specs[66];
+	char *values[65];
+	char *args[65];
+	adopt_opt result;
+	size_t i;
+
+	memset(specs, 0, sizeof(specs));
+
+	for (i = 0; i < 64; i++) {
+		specs[i].type = ADOPT_TYPE_ARG;
+		specs[i].value = &values[i];
+		specs[i].usage = ADOPT_USAGE_REQUIRED;
+		args[i] = "x";
+	}
+
+	/* Every one of the most groups there can be is tracked */
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, args, 64, ADOPT_PARSE_DEFAULT));
+
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, adopt_parse(&result, specs, args, 63, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_p(&specs[63], result.spec);
+
+	/* One more is an error, whether or not the arguments are given */
+	specs[64].type = ADOPT_TYPE_ARG;
+	specs[64].value = &values[64];
+	specs[64].usage = ADOPT_USAGE_REQUIRED;
+
+	cl_assert_equal_i(ADOPT_STATUS_TOO_MANY_REQUIRED, adopt_parse(&result, specs, args, 65, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_TOO_MANY_REQUIRED, result.status);
+	cl_assert_equal_i(ADOPT_STATUS_TOO_MANY_REQUIRED, adopt_parse(&result, specs, args, 0, ADOPT_PARSE_DEFAULT));
+}
+
+void test_adopt__required_choices_are_one_group(void)
+{
+	adopt_spec specs[131];
+	int values[130];
+	char *args[] = { "--x" };
+	adopt_opt result;
+	size_t i;
+
+	memset(specs, 0, sizeof(specs));
+
+	/* Required choices are one group, however many choices there are */
+	for (i = 0; i < 130; i++) {
+		specs[i].type = ADOPT_TYPE_SWITCH;
+		specs[i].name = "x";
+		specs[i].value = &values[i];
+		specs[i].usage = i ? ADOPT_USAGE_CHOICE : ADOPT_USAGE_REQUIRED;
+	}
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parse(&result, specs, args, 1, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, adopt_parse(&result, specs, args, 0, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_p(&specs[0], result.spec);
+}

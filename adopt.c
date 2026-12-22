@@ -12,10 +12,6 @@
 #include <limits.h>
 #include <assert.h>
 
-#if defined(__sun) || defined(__illumos__)
-# include <alloca.h>
-#endif
-
 #include "adopt.h"
 
 #ifdef _WIN32
@@ -29,10 +25,6 @@
 # define INLINE(type) static __inline type
 #else
 # define INLINE(type) static inline type
-#endif
-
-#ifdef _MSC_VER
-# define alloca _alloca
 #endif
 
 #define spec_is_option_type(x) \
@@ -537,21 +529,69 @@ adopt_status_t adopt_parser_next(adopt_opt *opt, adopt_parser *parser)
 	return parse_arg(opt, parser);
 }
 
-INLINE(int) spec_included(
-	const unsigned char *given,
-	const adopt_spec specs[],
-	const adopt_spec *spec)
+/*
+ * Required arguments are validated in groups: a required argument, or
+ * a required argument and the choices that follow it, one of which
+ * must be given.  Whether each group was given is a bit in a
+ * `uint64_t`, so there can be up to 64 groups.
+ */
+#define REQUIRED_GROUPS_MAX 64
+
+/*
+ * The position of the required group that `target` is in, among the
+ * required groups in `specs`, or -1 if `target` is in none.
+ */
+static int required_group(const adopt_spec specs[], const adopt_spec *target)
 {
-	return given[spec - specs];
+	const adopt_spec *spec;
+	int group = -1, in_group = 0;
+
+	/* Only a required argument or a choice can be in a group */
+	if (!(target->usage & (ADOPT_USAGE_REQUIRED | ADOPT_USAGE_CHOICE)))
+		return -1;
+
+	for (spec = specs; spec->type; ++spec) {
+		if (!in_group && (spec->usage & ADOPT_USAGE_REQUIRED)) {
+			in_group = 1;
+			group++;
+		}
+
+		if (spec == target)
+			return in_group ? group : -1;
+
+		if (!spec_is_choice(spec))
+			in_group = 0;
+	}
+
+	return -1;
+}
+
+static size_t required_groups(const adopt_spec specs[])
+{
+	const adopt_spec *spec;
+	size_t groups = 0;
+	int in_group = 0;
+
+	for (spec = specs; spec->type; ++spec) {
+		if (!in_group && (spec->usage & ADOPT_USAGE_REQUIRED)) {
+			in_group = 1;
+			groups++;
+		}
+
+		if (!spec_is_choice(spec))
+			in_group = 0;
+	}
+
+	return groups;
 }
 
 static adopt_status_t validate_required(
 	adopt_opt *opt,
 	const adopt_spec specs[],
-	const unsigned char *given_specs)
+	uint64_t given)
 {
 	const adopt_spec *spec, *required;
-	int given;
+	size_t group = 0;
 
 	/*
 	 * Iterate over the possible specs to identify requirements and
@@ -559,31 +599,25 @@ static adopt_status_t validate_required(
 	 * Note that we can have required *choices*, where one in a
 	 * list of choices must be specified.
 	 */
-	for (spec = specs, required = NULL, given = 0; spec->type; ++spec) {
-		if (!required && (spec->usage & ADOPT_USAGE_REQUIRED)) {
+	for (spec = specs, required = NULL; spec->type; ++spec) {
+		if (!required && (spec->usage & ADOPT_USAGE_REQUIRED))
 			required = spec;
-			given = 0;
-		} else if (!required) {
+		else if (!required)
 			continue;
-		}
-
-		if (!given)
-			given = spec_included(given_specs, specs, spec);
 
 		/*
-		 * Validate the requirement unless we're in a required
-		 * choice.  In that case, keep the required state and
-		 * validate at the end of the choice list.
+		 * Validate the requirement at the end of its group: a
+		 * required choice continues to the end of the choice list.
 		 */
 		if (!spec_is_choice(spec)) {
-			if (!given) {
+			if (!(given & ((uint64_t)1 << group))) {
 				opt->spec = required;
 				opt->status = ADOPT_STATUS_MISSING_ARGUMENT;
 				break;
 			}
 
 			required = NULL;
-			given = 0;
+			group++;
 		}
 	}
 
@@ -598,21 +632,19 @@ adopt_status_t adopt_parse(
 	unsigned int flags)
 {
 	adopt_parser parser;
-	const adopt_spec *spec;
-	unsigned char *given_specs;
-	size_t specs_len = 0;
+	uint64_t given = 0;
+	int group;
 
 	adopt_parser_init(&parser, specs, args, args_len, flags);
 
 	/*
-	 * Which specs were given, by their position.  (Not a list of the
-	 * options given: "-abc" is one argument but three options.)
+	 * Fail on too many required groups whatever the arguments are,
+	 * so that it is found the first time that the command is run.
 	 */
-	for (spec = specs; spec->type; ++spec)
-		specs_len++;
-
-	given_specs = alloca(specs_len + 1);
-	memset(given_specs, 0, specs_len + 1);
+	if (required_groups(specs) > REQUIRED_GROUPS_MAX) {
+		memset(opt, 0, sizeof(adopt_opt));
+		return (opt->status = ADOPT_STATUS_TOO_MANY_REQUIRED);
+	}
 
 	while (adopt_parser_next(opt, &parser)) {
 		if (opt->status != ADOPT_STATUS_OK &&
@@ -622,10 +654,11 @@ adopt_status_t adopt_parse(
 		if ((opt->spec->usage & ADOPT_USAGE_STOP_PARSING))
 			return (opt->status = ADOPT_STATUS_DONE);
 
-		given_specs[opt->spec - specs] = 1;
+		if ((group = required_group(specs, opt->spec)) >= 0)
+			given |= ((uint64_t)1 << group);
 	}
 
-	return validate_required(opt, specs, given_specs);
+	return validate_required(opt, specs, given);
 }
 
 int adopt_foreach(
@@ -739,6 +772,9 @@ int adopt_status_fprint(
 		    (error = spec_name_fprint(file, opt->spec)) < 0 ||
 		    (error = fprintf(file, "' was given too many times.\n")) < 0)
 			break;
+		break;
+	case ADOPT_STATUS_TOO_MANY_REQUIRED:
+		error = fprintf(file, "too many required arguments (more than 64).\n");
 		break;
 	default:
 		error = fprintf(file, "Unknown status: %d\n", opt->status);

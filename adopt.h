@@ -87,7 +87,12 @@ typedef enum {
 	/** Defaults for the argument. */
 	ADOPT_USAGE_DEFAULT  = 0,
 
-	/** This argument is required. */
+	/**
+	 * This argument is required.  A required argument, or a required
+	 * argument and the choices that follow it, is a required group;
+	 * the specs given to `adopt_parse` can have up to 64 of them, or
+	 * it fails with `ADOPT_STATUS_TOO_MANY_REQUIRED`.
+	 */
 	ADOPT_USAGE_REQUIRED = (1u << 0),
 
 	/**
@@ -253,6 +258,12 @@ typedef enum {
 	 * hold (`ADOPT_REPEATABLE_SIZE - 1`).
 	 */
 	ADOPT_STATUS_TOO_MANY_VALUES = 5,
+
+	/**
+	 * The specs have more than 64 required arguments, or choices of
+	 * required arguments, which is more than can be validated.
+	 */
+	ADOPT_STATUS_TOO_MANY_REQUIRED = 6,
 } adopt_status_t;
 
 /** An option provided on the command-line. */

@@ -117,7 +117,24 @@ typedef enum {
 
 	/** In usage, show the long format instead of the abbreviated format. */
 	ADOPT_USAGE_SHOW_LONG = (1u << 5),
+
+	/**
+	 * This value argument may be given more than once, and every value
+	 * is kept, in the order given: the spec's `value` is an array of
+	 * `ADOPT_REPEATABLE_SIZE` `char *`s, which the caller initializes
+	 * to `NULL`.  The values given are set in it and it is kept `NULL`
+	 * terminated, so it holds up to `ADOPT_REPEATABLE_SIZE - 1`
+	 * values.  An optional value that is not given is kept as an empty
+	 * string, so that each time the option is given is in the array.
+	 */
+	ADOPT_USAGE_REPEATABLE = (1u << 6),
 } adopt_usage_t;
+
+/**
+ * The size of the array that keeps the values of an option with
+ * `ADOPT_USAGE_REPEATABLE`, including its `NULL` terminator.
+ */
+#define ADOPT_REPEATABLE_SIZE 64
 
 typedef enum {
 	/** Default parsing behavior. */
@@ -165,7 +182,9 @@ typedef struct adopt_spec {
 	 * If this spec is of type `ADOPT_TYPE_VALUE`,
 	 * `ADOPT_TYPE_VALUE_OPTIONAL`, or `ADOPT_TYPE_ARG`, this is
 	 * a pointer to a `char *` that will be set to the value
-	 * specified on the command line.
+	 * specified on the command line.  If the spec has the usage
+	 * `ADOPT_USAGE_REPEATABLE`, this is instead an array of
+	 * `ADOPT_REPEATABLE_SIZE` `char *`s that every value is set in.
 	 *
 	 * If this spec is of type `ADOPT_TYPE_ARGS`, this is a pointer
 	 * to a `char **` that will be set to the remaining values
@@ -228,6 +247,12 @@ typedef enum {
 
 	/** A required argument was not provided. */
 	ADOPT_STATUS_MISSING_ARGUMENT = 4,
+
+	/**
+	 * A repeatable argument was given more times than its array can
+	 * hold (`ADOPT_REPEATABLE_SIZE - 1`).
+	 */
+	ADOPT_STATUS_TOO_MANY_VALUES = 5,
 } adopt_status_t;
 
 /** An option provided on the command-line. */

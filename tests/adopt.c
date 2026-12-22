@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "clar.h"
 #include "adopt.h"
 
@@ -1379,4 +1381,111 @@ void test_adopt__usage_values(void)
 	/* An optional value is shown attached, since it must be given so */
 	test_usage(specs,
 		"usage: cmd -m <msg> [-k[<keyid>]] [--name=<name>] [--sign[=<keyid>]]\n");
+}
+
+void test_adopt__repeatable(void)
+{
+	char *lines[ADOPT_REPEATABLE_SIZE] = { NULL };
+	char *other = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE, "line", 'L', lines, 0, ADOPT_USAGE_REPEATABLE },
+		{ ADOPT_TYPE_VALUE, "other", 'o', &other, 0 },
+		{ 0 }
+	};
+
+	char *args[] = { "-L", "1,2", "-L3,4", "--other", "x", "--line=5", "--line", "6," };
+	adopt_expected expected[] = {
+		{ &specs[0], "1,2" },
+		{ &specs[0], "3,4" },
+		{ &specs[1], "x" },
+		{ &specs[0], "5" },
+		{ &specs[0], "6," },
+	};
+
+	/* Every value is kept, in the order given, NULL terminated */
+	test_parse(specs, args, 8, expected, 5);
+	cl_assert_equal_s("1,2", lines[0]);
+	cl_assert_equal_s("3,4", lines[1]);
+	cl_assert_equal_s("5", lines[2]);
+	cl_assert_equal_s("6,", lines[3]);
+	cl_assert_equal_p(NULL, lines[4]);
+	cl_assert_equal_s("x", other);
+}
+
+void test_adopt__repeatable_optional_value(void)
+{
+	char *copies[ADOPT_REPEATABLE_SIZE] = { NULL };
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE, "copies", 'C', copies, 0,
+		  ADOPT_USAGE_VALUE_OPTIONAL | ADOPT_USAGE_REPEATABLE },
+		{ 0 }
+	};
+
+	char *args[] = { "-C", "--copies", "-C50", "--copies=60" };
+	adopt_expected expected[] = {
+		{ &specs[0], NULL },
+		{ &specs[0], NULL },
+		{ &specs[0], "50" },
+		{ &specs[0], "60" },
+	};
+
+	/* An optional value that isn't given is kept as an empty string */
+	test_parse(specs, args, 4, expected, 4);
+	cl_assert_equal_s("", copies[0]);
+	cl_assert_equal_s("", copies[1]);
+	cl_assert_equal_s("50", copies[2]);
+	cl_assert_equal_s("60", copies[3]);
+	cl_assert_equal_p(NULL, copies[4]);
+}
+
+void test_adopt__repeatable_appends(void)
+{
+	char *lines[ADOPT_REPEATABLE_SIZE] = { "default", NULL };
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE, "line", 'L', lines, 0, ADOPT_USAGE_REPEATABLE },
+		{ 0 }
+	};
+
+	char *args[] = { "-L1" };
+	adopt_expected expected[] = { { &specs[0], "1" } };
+
+	/* Values are added after the ones that the array already holds */
+	test_parse(specs, args, 1, expected, 1);
+	cl_assert_equal_s("default", lines[0]);
+	cl_assert_equal_s("1", lines[1]);
+	cl_assert_equal_p(NULL, lines[2]);
+}
+
+void test_adopt__repeatable_too_many_values(void)
+{
+	char *lines[ADOPT_REPEATABLE_SIZE] = { NULL };
+	char *args[ADOPT_REPEATABLE_SIZE];
+	adopt_opt result;
+	size_t i;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE, "line", 'L', lines, 0, ADOPT_USAGE_REPEATABLE },
+		{ 0 }
+	};
+
+	for (i = 0; i < ADOPT_REPEATABLE_SIZE; i++)
+		args[i] = "-L1";
+
+	/* The array holds one fewer values than its size... */
+	cl_must_pass(adopt_parse(&result, specs, args,
+		ADOPT_REPEATABLE_SIZE - 1, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_DONE, result.status);
+	cl_assert_equal_s("1", lines[ADOPT_REPEATABLE_SIZE - 2]);
+	cl_assert_equal_p(NULL, lines[ADOPT_REPEATABLE_SIZE - 1]);
+
+	/* ...and one more is an error that keeps it NULL terminated */
+	memset(lines, 0, sizeof(lines));
+	cl_must_pass(adopt_parse(&result, specs, args,
+		ADOPT_REPEATABLE_SIZE, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_TOO_MANY_VALUES, result.status);
+	cl_assert_equal_p(&specs[0], result.spec);
+	cl_assert_equal_p(NULL, lines[ADOPT_REPEATABLE_SIZE - 1]);
 }

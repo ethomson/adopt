@@ -162,6 +162,43 @@ INLINE(void) consume_choices(const adopt_spec *spec, adopt_parser *parser)
 }
 
 /*
+ * Keep the value given for a value option: set it or, for a repeatable
+ * option, add it to the values given so far.
+ */
+static adopt_status_t store_value(adopt_opt *opt)
+{
+	const adopt_spec *spec = opt->spec;
+	char **values;
+	size_t i;
+
+	if (!spec->value)
+		return ADOPT_STATUS_OK;
+
+	if (!(spec->usage & ADOPT_USAGE_REPEATABLE)) {
+		*((char **)spec->value) = opt->value;
+		return ADOPT_STATUS_OK;
+	}
+
+	values = (char **)spec->value;
+
+	for (i = 0; values[i]; i++)
+		;
+
+	/* Keep the last entry for the NULL terminator */
+	if (i >= ADOPT_REPEATABLE_SIZE - 1)
+		return ADOPT_STATUS_TOO_MANY_VALUES;
+
+	/*
+	 * NULL ends the values: keep an optional value that is not given
+	 * as an empty string, the end of the option's own argument.
+	 */
+	values[i] = opt->value ? opt->value : opt->arg + strlen(opt->arg);
+	values[i + 1] = NULL;
+
+	return ADOPT_STATUS_OK;
+}
+
+/*
  * Whether a value option takes the next argument as its value when it
  * has none attached: an optional value must be attached.
  */
@@ -210,9 +247,6 @@ static adopt_status_t parse_long(adopt_opt *opt, adopt_parser *parser)
 			opt->value = (char *)value;
 		else if (takes_next_arg(spec) && parser->idx < parser->args_len)
 			opt->value = parser->args[parser->idx++];
-
-		if (spec->value)
-			*((char **)spec->value) = opt->value;
 	}
 
 	/* Required argument was not provided */
@@ -220,6 +254,8 @@ static adopt_status_t parse_long(adopt_opt *opt, adopt_parser *parser)
 	    !opt->value &&
 	    !(spec->usage & ADOPT_USAGE_VALUE_OPTIONAL))
 		opt->status = ADOPT_STATUS_MISSING_VALUE;
+	else if (spec->type == ADOPT_TYPE_VALUE)
+		opt->status = store_value(opt);
 	else
 		opt->status = ADOPT_STATUS_OK;
 
@@ -260,9 +296,6 @@ static adopt_status_t parse_short(adopt_opt *opt, adopt_parser *parser)
 			opt->value = (char *)value;
 		else if (takes_next_arg(spec) && parser->idx < parser->args_len)
 			opt->value = parser->args[parser->idx++];
-
-		if (spec->value)
-			*((char **)spec->value) = opt->value;
 	}
 
 	/*
@@ -282,6 +315,8 @@ static adopt_status_t parse_short(adopt_opt *opt, adopt_parser *parser)
         !opt->value &&
 	    !(spec->usage & ADOPT_USAGE_VALUE_OPTIONAL))
 		opt->status = ADOPT_STATUS_MISSING_VALUE;
+	else if (spec->type == ADOPT_TYPE_VALUE)
+		opt->status = store_value(opt);
 	else
 		opt->status = ADOPT_STATUS_OK;
 
@@ -698,6 +733,12 @@ int adopt_status_fprint(
 				break;
 		}
 
+		break;
+	case ADOPT_STATUS_TOO_MANY_VALUES:
+		if ((error = fprintf(file, "argument '")) < 0 ||
+		    (error = spec_name_fprint(file, opt->spec)) < 0 ||
+		    (error = fprintf(file, "' was given too many times.\n")) < 0)
+			break;
 		break;
 	default:
 		error = fprintf(file, "Unknown status: %d\n", opt->status);

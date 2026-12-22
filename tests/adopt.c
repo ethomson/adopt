@@ -1234,3 +1234,34 @@ void test_adopt__stop(void)
 	cl_assert_equal_p(0,   bar);
 	cl_assert_equal_p(0,   baz);
 }
+
+void test_adopt__required_with_compressed_shorts(void)
+{
+	int a = 0, b = 0, c = 0, d = 0, e = 0;
+	char *file = NULL;
+	adopt_opt result;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "a", 'a', &a, 1 },
+		{ ADOPT_TYPE_SWITCH, "b", 'b', &b, 1 },
+		{ ADOPT_TYPE_SWITCH, "c", 'c', &c, 1 },
+		{ ADOPT_TYPE_SWITCH, "d", 'd', &d, 1 },
+		{ ADOPT_TYPE_SWITCH, "e", 'e', &e, 1 },
+		{ ADOPT_TYPE_ARG, "file", 0, &file, 0, ADOPT_USAGE_REQUIRED },
+		{ 0 }
+	};
+
+	char *args1[] = { "-abcde", "-abcde", "x" };
+	char *args2[] = { "-abcde", "-abcde" };
+
+	/* There may be more options given than arguments */
+	cl_must_pass(adopt_parse(&result, specs, args1, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_DONE, result.status);
+	cl_assert(a && b && c && d && e);
+	cl_assert_equal_s("x", file);
+
+	file = NULL;
+	cl_must_pass(adopt_parse(&result, specs, args2, 2, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, result.status);
+	cl_assert_equal_p(&specs[5], result.spec);
+}

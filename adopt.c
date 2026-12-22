@@ -491,22 +491,18 @@ adopt_status_t adopt_parser_next(adopt_opt *opt, adopt_parser *parser)
 	return parse_arg(opt, parser);
 }
 
-INLINE(int) spec_included(const adopt_spec **specs, const adopt_spec *spec)
+INLINE(int) spec_included(
+	const unsigned char *given,
+	const adopt_spec specs[],
+	const adopt_spec *spec)
 {
-	const adopt_spec **i;
-
-	for (i = specs; *i; ++i) {
-		if (spec == *i)
-			return 1;
-	}
-
-	return 0;
+	return given[spec - specs];
 }
 
 static adopt_status_t validate_required(
 	adopt_opt *opt,
 	const adopt_spec specs[],
-	const adopt_spec **given_specs)
+	const unsigned char *given_specs)
 {
 	const adopt_spec *spec, *required;
 	int given;
@@ -526,7 +522,7 @@ static adopt_status_t validate_required(
 		}
 
 		if (!given)
-			given = spec_included(given_specs, spec);
+			given = spec_included(given_specs, specs, spec);
 
 		/*
 		 * Validate the requirement unless we're in a required
@@ -556,12 +552,21 @@ adopt_status_t adopt_parse(
 	unsigned int flags)
 {
 	adopt_parser parser;
-	const adopt_spec **given_specs;
-	size_t given_idx = 0;
+	const adopt_spec *spec;
+	unsigned char *given_specs;
+	size_t specs_len = 0;
 
 	adopt_parser_init(&parser, specs, args, args_len, flags);
 
-	given_specs = alloca(sizeof(const adopt_spec *) * (args_len + 1));
+	/*
+	 * Which specs were given, by their position.  (Not a list of the
+	 * options given: "-abc" is one argument but three options.)
+	 */
+	for (spec = specs; spec->type; ++spec)
+		specs_len++;
+
+	given_specs = alloca(specs_len + 1);
+	memset(given_specs, 0, specs_len + 1);
 
 	while (adopt_parser_next(opt, &parser)) {
 		if (opt->status != ADOPT_STATUS_OK &&
@@ -571,10 +576,8 @@ adopt_status_t adopt_parse(
 		if ((opt->spec->usage & ADOPT_USAGE_STOP_PARSING))
 			return (opt->status = ADOPT_STATUS_DONE);
 
-		given_specs[given_idx++] = opt->spec;
+		given_specs[opt->spec - specs] = 1;
 	}
-
-	given_specs[given_idx] = NULL;
 
 	return validate_required(opt, specs, given_specs);
 }

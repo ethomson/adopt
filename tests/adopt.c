@@ -279,12 +279,13 @@ void test_adopt__long_values1(void)
 
 	char *args1[] = { "--foo", "arg_1" };
 	adopt_expected expected1[] = {
-		{ &specs[0], "arg_1" },
+		{ &specs[0], NULL },
+		{ NULL, "arg_1" },
 	};
 
-	/* Parse --foo arg_1 */
-	test_parse(specs, args1, 2, expected1, 1);
-	cl_assert_equal_s("arg_1", foo);
+	/* Parse --foo arg_1: an optional value is never the next argument */
+	test_parse(specs, args1, 2, expected1, 2);
+	cl_assert_equal_s(NULL, foo);
 	cl_assert_equal_s(NULL, bar);
 }
 
@@ -300,12 +301,13 @@ void test_adopt__long_values2(void)
 
 	char *args2[] = { "--foo", "--bar" };
 	adopt_expected expected2[] = {
-		{ &specs[0], "--bar" },
+		{ &specs[0], NULL },
+		{ &specs[1], NULL },
 	};
 
 	/* Parse --foo --bar */
-	test_parse(specs, args2, 2, expected2, 1);
-	cl_assert_equal_s("--bar", foo);
+	test_parse(specs, args2, 2, expected2, 2);
+	cl_assert_equal_s(NULL, foo);
 	cl_assert_equal_s(NULL, bar);
 }
 
@@ -321,14 +323,16 @@ void test_adopt__long_values3(void)
 
 	char *args3[] = { "--foo", "--arg_1", "--bar", "arg_2" };
 	adopt_expected expected3[] = {
-		{ &specs[0], "--arg_1" },
-		{ &specs[1], "arg_2" },
+		{ &specs[0], NULL },
+		{ NULL, "--arg_1" },
+		{ &specs[1], NULL },
+		{ NULL, "arg_2" },
 	};
 
 	/* Parse --foo --arg_1 --bar arg_2 */
-	test_parse(specs, args3, 4, expected3, 2);
-	cl_assert_equal_s("--arg_1", foo);
-	cl_assert_equal_s("arg_2", bar);
+	test_parse(specs, args3, 4, expected3, 4);
+	cl_assert_equal_s(NULL, foo);
+	cl_assert_equal_s(NULL, bar);
 }
 
 void test_adopt__long_values4(void)
@@ -449,12 +453,13 @@ void test_adopt__short_values1(void)
 
 	char *args1[] = { "-f", "arg_1" };
 	adopt_expected expected1[] = {
-		{ &specs[0], "arg_1" },
+		{ &specs[0], NULL },
+		{ NULL, "arg_1" },
 	};
 
-	/* Parse -f arg_1 */
-	test_parse(specs, args1, 2, expected1, 1);
-	cl_assert_equal_s("arg_1", foo);
+	/* Parse -f arg_1: an optional value is never the next argument */
+	test_parse(specs, args1, 2, expected1, 2);
+	cl_assert_equal_s(NULL, foo);
 	cl_assert_equal_s(NULL, bar);
 }
 
@@ -470,12 +475,13 @@ void test_adopt__short_values2(void)
 
 	char *args2[] = { "-f", "--bar" };
 	adopt_expected expected2[] = {
-		{ &specs[0], "--bar" },
+		{ &specs[0], NULL },
+		{ &specs[1], NULL },
 	};
 
 	/* Parse -f --bar */
-	test_parse(specs, args2, 2, expected2, 1);
-	cl_assert_equal_s("--bar", foo);
+	test_parse(specs, args2, 2, expected2, 2);
+	cl_assert_equal_s(NULL, foo);
 	cl_assert_equal_s(NULL, bar);
 }
 
@@ -491,14 +497,16 @@ void test_adopt__short_values3(void)
 
 	char *args3[] = { "-f", "--arg_1", "-b", "arg_2" };
 	adopt_expected expected3[] = {
-		{ &specs[0], "--arg_1" },
-		{ &specs[1], "arg_2" },
+		{ &specs[0], NULL },
+		{ NULL, "--arg_1" },
+		{ &specs[1], NULL },
+		{ NULL, "arg_2" },
 	};
 
 	/* Parse -f --arg_1 -b arg_2 */
-	test_parse(specs, args3, 4, expected3, 2);
-	cl_assert_equal_s("--arg_1", foo);
-	cl_assert_equal_s("arg_2", bar);
+	test_parse(specs, args3, 4, expected3, 4);
+	cl_assert_equal_s(NULL, foo);
+	cl_assert_equal_s(NULL, bar);
 }
 
 void test_adopt__short_values4(void)
@@ -1264,4 +1272,77 @@ void test_adopt__required_with_compressed_shorts(void)
 	cl_must_pass(adopt_parse(&result, specs, args2, 2, ADOPT_PARSE_DEFAULT));
 	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT, result.status);
 	cl_assert_equal_p(&specs[5], result.spec);
+}
+
+void test_adopt__optional_value_attached_to_short(void)
+{
+	int wide = 0;
+	char *copies = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "wide", 'w', &wide, 1 },
+		{ ADOPT_TYPE_VALUE, "copies", 'C', &copies, 0, ADOPT_USAGE_VALUE_OPTIONAL },
+		{ 0 }
+	};
+
+	char *args1[] = { "-wC" };
+	char *args2[] = { "-wC40" };
+	char *args3[] = { "-CC" };
+	adopt_expected expected1[] = { { &specs[0], NULL }, { &specs[1], NULL } };
+	adopt_expected expected2[] = { { &specs[0], NULL }, { &specs[1], "40" } };
+	adopt_expected expected3[] = { { &specs[1], "C" } };
+
+	/* Parse -wC: a switch, then an option with no value */
+	test_parse(specs, args1, 1, expected1, 2);
+	cl_assert_equal_i(1, wide);
+	cl_assert_equal_s(NULL, copies);
+
+	/* Parse -wC40: a switch, then an option with the value "40" */
+	wide = 0;
+	test_parse(specs, args2, 1, expected2, 2);
+	cl_assert_equal_i(1, wide);
+	cl_assert_equal_s("40", copies);
+
+	/* Parse -CC: as in git, the rest of the argument is the value */
+	copies = NULL;
+	test_parse(specs, args3, 1, expected3, 1);
+	cl_assert_equal_s("C", copies);
+}
+
+void test_adopt__parse_options_gnustyle_optional_value(void)
+{
+	int foo = 0;
+	char *bar = NULL, **argz = NULL;
+	char **args;
+	adopt_opt result;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo", 'f', &foo,  'f' },
+		{ ADOPT_TYPE_VALUE,  "bar", 'b', &bar,   0, ADOPT_USAGE_VALUE_OPTIONAL },
+		{ ADOPT_TYPE_ARGS,   "argz", 0,  &argz,  0  },
+		{ 0 },
+	};
+
+	/* allocate so that `adopt_parse` can reorder things */
+	cl_assert(args = malloc(sizeof(char *) * 5));
+	args[0] = "one";
+	args[1] = "-fb";
+	args[2] = "two";
+	args[3] = "--bar";
+	args[4] = "three";
+
+	cl_must_pass(adopt_parse(&result, specs, args, 5, ADOPT_PARSE_GNU));
+
+	/* an optional value doesn't take the argument that follows it */
+	cl_assert_equal_i(ADOPT_STATUS_DONE, result.status);
+	cl_assert_equal_i(3, result.args_len);
+
+	cl_assert_equal_i('f', foo);
+	cl_assert_equal_s(NULL, bar);
+	cl_assert(argz);
+	cl_assert_equal_s("one", argz[0]);
+	cl_assert_equal_s("two", argz[1]);
+	cl_assert_equal_s("three", argz[2]);
+
+	free(args);
 }

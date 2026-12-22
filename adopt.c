@@ -161,6 +161,16 @@ INLINE(void) consume_choices(const adopt_spec *spec, adopt_parser *parser)
 	} while(spec->type && (spec->usage & ADOPT_USAGE_CHOICE));
 }
 
+/*
+ * Whether a value option takes the next argument as its value when it
+ * has none attached: an optional value must be attached.
+ */
+INLINE(int) takes_next_arg(const adopt_spec *spec)
+{
+	return spec->type == ADOPT_TYPE_VALUE &&
+	       !(spec->usage & ADOPT_USAGE_VALUE_OPTIONAL);
+}
+
 static adopt_status_t parse_long(adopt_opt *opt, adopt_parser *parser)
 {
 	const adopt_spec *spec;
@@ -194,11 +204,11 @@ static adopt_status_t parse_long(adopt_opt *opt, adopt_parser *parser)
 	else if (spec->type == ADOPT_TYPE_SWITCH && spec->value)
 		*((int *)spec->value) = spec->switch_value;
 
-	/* Parse values as "--foo=bar" or "--foo bar" */
+	/* Parse values as "--foo=bar" or (unless optional) "--foo bar" */
 	else if (spec->type == ADOPT_TYPE_VALUE) {
 		if (has_value)
 			opt->value = (char *)value;
-		else if ((parser->idx + 1) <= parser->args_len)
+		else if (takes_next_arg(spec) && parser->idx < parser->args_len)
 			opt->value = parser->args[parser->idx++];
 
 		if (spec->value)
@@ -244,11 +254,11 @@ static adopt_status_t parse_short(adopt_opt *opt, adopt_parser *parser)
 	else if (spec->type == ADOPT_TYPE_SWITCH && spec->value)
 		*((int *)spec->value) = spec->switch_value;
 
-	/* Parse values as "-ifoo" or "-i foo" */
+	/* Parse values as "-ifoo" or (unless optional) "-i foo" */
 	else if (spec->type == ADOPT_TYPE_VALUE) {
 		if (value)
 			opt->value = (char *)value;
-		else if ((parser->idx + 1) <= parser->args_len)
+		else if (takes_next_arg(spec) && parser->idx < parser->args_len)
 			opt->value = parser->args[parser->idx++];
 
 		if (spec->value)
@@ -415,9 +425,10 @@ static int sort_gnu_style(adopt_parser *parser)
 		/*
 		 * If the argument is a value type and doesn't already
 		 * have a value (eg "--foo=bar" or "-fbar") then we need
-		 * to copy the next argument as its value.
+		 * to copy the next argument as its value, unless the
+		 * value is optional: then it must be attached.
 		 */
-		if (spec->type == ADOPT_TYPE_VALUE && needs_value) {
+		if (takes_next_arg(spec) && needs_value) {
 			/*
 			 * A required value is not provided; set parser
 			 * index to this value so that we fail on it.

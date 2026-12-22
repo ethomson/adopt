@@ -104,7 +104,12 @@ typedef enum {
 	 */
 	ADOPT_USAGE_STOP_PARSING = (1u << 2),
 
-	/** The argument's value is optional ("-n" or "-n foo") */
+	/**
+	 * The argument's value is optional.  When it is given, it must be
+	 * attached to the option: "-n" or "-nfoo", "--name" or "--name=foo".
+	 * A following argument is never taken as its value, so "-n foo" is
+	 * the option "-n" without a value and then the argument "foo".
+	 */
 	ADOPT_USAGE_VALUE_OPTIONAL = (1u << 3),
 
 	/** This argument should not be displayed in usage. */

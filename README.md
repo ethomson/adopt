@@ -224,7 +224,7 @@ adopt_spec opt_specs[] = {
 
     /* Set the `value_name` and specify that the value is required.
      * This will be rendered in help output as `-c <channel>`;
-     * if it was not required, it would be rendered as `-c [<channel>]`.
+     * if it was not required, it would be rendered as `-c[<channel>]`.
      */
     { ADOPT_VALUE, "channel", 'c', &channel, NULL,
       "channel", "Set the channel number", ADOPT_USAGE_VALUE_REQUIRED },

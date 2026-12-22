@@ -1346,3 +1346,37 @@ void test_adopt__parse_options_gnustyle_optional_value(void)
 
 	free(args);
 }
+
+static void test_usage(const adopt_spec specs[], const char *expected)
+{
+	char buf[1024];
+	size_t len;
+	FILE *file;
+
+	cl_assert(file = tmpfile());
+	cl_must_pass(adopt_usage_fprint(file, "cmd", specs));
+
+	rewind(file);
+	len = fread(buf, 1, sizeof(buf) - 1, file);
+	buf[len] = '\0';
+	fclose(file);
+
+	cl_assert_equal_s(expected, buf);
+}
+
+void test_adopt__usage_values(void)
+{
+	char *msg = NULL, *key = NULL, *name = NULL, *sign = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE, "message", 'm', &msg, 0, ADOPT_USAGE_REQUIRED, "msg" },
+		{ ADOPT_TYPE_VALUE, "key", 'k', &key, 0, ADOPT_USAGE_VALUE_OPTIONAL, "keyid" },
+		{ ADOPT_TYPE_VALUE, "name", 0, &name, 0, 0, "name" },
+		{ ADOPT_TYPE_VALUE, "sign", 0, &sign, 0, ADOPT_USAGE_VALUE_OPTIONAL, "keyid" },
+		{ 0 }
+	};
+
+	/* An optional value is shown attached, since it must be given so */
+	test_usage(specs,
+		"usage: cmd -m <msg> [-k[<keyid>]] [--name=<name>] [--sign[=<keyid>]]\n");
+}

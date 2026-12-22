@@ -750,12 +750,12 @@ int adopt_usage_fprint(
 			error = fprintf(file, "-%c <%s>", spec->alias, spec->value_name);
 		else if (spec->type == ADOPT_TYPE_VALUE && spec->alias &&
 		         !(spec->usage & ADOPT_USAGE_SHOW_LONG))
-			error = fprintf(file, "-%c [<%s>]", spec->alias, spec->value_name);
+			error = fprintf(file, "-%c[<%s>]", spec->alias, spec->value_name);
 		else if (spec->type == ADOPT_TYPE_VALUE &&
 		         !(spec->usage & ADOPT_USAGE_VALUE_OPTIONAL))
-			error = fprintf(file, "--%s[=<%s>]", spec->name, spec->value_name);
-		else if (spec->type == ADOPT_TYPE_VALUE)
 			error = fprintf(file, "--%s=<%s>", spec->name, spec->value_name);
+		else if (spec->type == ADOPT_TYPE_VALUE)
+			error = fprintf(file, "--%s[=<%s>]", spec->name, spec->value_name);
 		else if (spec->type == ADOPT_TYPE_ARG)
 			error = fprintf(file, "<%s>", spec->value_name);
 		else if (spec->type == ADOPT_TYPE_ARGS)

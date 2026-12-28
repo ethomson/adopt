@@ -1678,3 +1678,231 @@ void test_adopt__parse_options_gnustyle_lone_dash(void)
 
 	free(args);
 }
+
+typedef struct {
+	int foo;
+	char **argz;
+	char *first, *second;
+	size_t args_len;
+	adopt_opt result;
+} trailing_result;
+
+/* Parse with specs: [--foo] [--] [<argz>...] <first> <second> */
+static adopt_status_t parse_trailing(
+	trailing_result *out,
+	char **args,
+	size_t args_len,
+	uint32_t args_usage,
+	uint32_t second_usage,
+	unsigned int flags)
+{
+	adopt_status_t status;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo", 'f', &out->foo, 'f' },
+		{ ADOPT_TYPE_LITERAL },
+		{ ADOPT_TYPE_ARGS, "argz", 0, &out->argz, 0, args_usage, "argz" },
+		{ ADOPT_TYPE_ARG, "first", 0, &out->first, 0, ADOPT_USAGE_REQUIRED, "first" },
+		{ ADOPT_TYPE_ARG, "second", 0, &out->second, 0, second_usage, "second" },
+		{ 0 },
+	};
+
+	memset(out, 0, sizeof(*out));
+	status = adopt_parse(&out->result, specs, args, args_len, flags);
+	out->args_len = out->result.args_len;
+
+	/* The specs do not outlive this function; keep the missing name */
+	if (status == ADOPT_STATUS_MISSING_ARGUMENT)
+		out->result.arg = (char *)out->result.spec->name;
+	out->result.spec = NULL;
+
+	return status;
+}
+
+void test_adopt__args_then_required_arg(void)
+{
+	trailing_result r;
+	char *args[] = { "one", "two", "three" };
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, args, 3, 0, 0, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(2, r.args_len);
+	cl_assert_equal_p(&args[0], r.argz);
+	cl_assert_equal_s("one", r.argz[0]);
+	cl_assert_equal_s("two", r.argz[1]);
+	cl_assert_equal_s("three", r.first);
+
+	/* An optional argument after the list is never set */
+	cl_assert_equal_p(NULL, r.second);
+}
+
+void test_adopt__args_then_many_required_args(void)
+{
+	trailing_result r;
+	char *args[] = { "one", "two", "three" };
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, args, 3, 0, ADOPT_USAGE_REQUIRED, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(1, r.args_len);
+	cl_assert_equal_s("one", r.argz[0]);
+	cl_assert_equal_s("two", r.first);
+	cl_assert_equal_s("three", r.second);
+}
+
+void test_adopt__required_arg_is_filled_before_args(void)
+{
+	trailing_result r;
+	char *args[] = { "one" };
+
+	/* The list is optional, and is empty */
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, args, 1, 0, 0, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(0, r.args_len);
+	cl_assert_equal_p(NULL, r.argz);
+	cl_assert_equal_s("one", r.first);
+
+	/* The list is required, and is missing */
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT,
+		parse_trailing(&r, args, 1, ADOPT_USAGE_REQUIRED, 0, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_s("argz", r.result.arg);
+
+	/* There are too few for the arguments after the list */
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT,
+		parse_trailing(&r, args, 1, 0, ADOPT_USAGE_REQUIRED, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_s("second", r.result.arg);
+
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT,
+		parse_trailing(&r, args, 0, 0, 0, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_s("first", r.result.arg);
+}
+
+void test_adopt__args_then_required_arg_implies_literal(void)
+{
+	trailing_result r;
+	char *args[] = { "one", "two", "--foo" };
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, args, 3, 0, 0, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(0, r.foo);
+	cl_assert_equal_i(2, r.args_len);
+	cl_assert_equal_s("--foo", r.first);
+}
+
+void test_adopt__args_then_required_arg_gnustyle(void)
+{
+	trailing_result r;
+	char *args[] = { "one", "two", "--foo", "three" };
+	char *last[] = { "one", "two", "--foo" };
+	char *literal[] = { "--", "one", "two", "--foo" };
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, args, 4, 0, 0, ADOPT_PARSE_FORCE_GNU));
+	cl_assert_equal_i('f', r.foo);
+	cl_assert_equal_i(2, r.args_len);
+	cl_assert_equal_s("one", r.argz[0]);
+	cl_assert_equal_s("two", r.argz[1]);
+	cl_assert_equal_s("three", r.first);
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, last, 3, 0, 0, ADOPT_PARSE_FORCE_GNU));
+	cl_assert_equal_i('f', r.foo);
+	cl_assert_equal_i(1, r.args_len);
+	cl_assert_equal_s("one", r.argz[0]);
+	cl_assert_equal_s("two", r.first);
+
+	/* Arguments after "--" are not reordered */
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_trailing(&r, literal, 4, 0, 0, ADOPT_PARSE_FORCE_GNU));
+	cl_assert_equal_i(0, r.foo);
+	cl_assert_equal_i(2, r.args_len);
+	cl_assert_equal_s("one", r.argz[0]);
+	cl_assert_equal_s("two", r.argz[1]);
+	cl_assert_equal_s("--foo", r.first);
+}
+
+void test_adopt__arg_then_args_then_required_arg(void)
+{
+	char *first = NULL, *last = NULL, **argz = NULL;
+	adopt_parser parser;
+	adopt_opt opt;
+	char *args[] = { "one", "two", "three", "four" };
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_ARG,  "first", 0, &first, 0, ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_ARGS, "argz",  0, &argz,  0, 0 },
+		{ ADOPT_TYPE_ARG,  "last",  0, &last,  0, ADOPT_USAGE_REQUIRED },
+		{ 0 },
+	};
+
+	adopt_parser_init(&parser, specs, args, 4, ADOPT_PARSE_DEFAULT);
+
+	cl_assert_equal_i(ADOPT_STATUS_OK, adopt_parser_next(&opt, &parser));
+	cl_assert_equal_p(&specs[0], opt.spec);
+
+	cl_assert_equal_i(ADOPT_STATUS_OK, adopt_parser_next(&opt, &parser));
+	cl_assert_equal_p(&specs[1], opt.spec);
+	cl_assert_equal_i(2, opt.args_len);
+
+	cl_assert_equal_i(ADOPT_STATUS_OK, adopt_parser_next(&opt, &parser));
+	cl_assert_equal_p(&specs[2], opt.spec);
+	cl_assert_equal_s("four", opt.arg);
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE, adopt_parser_next(&opt, &parser));
+	cl_assert_equal_i(2, opt.args_len);
+
+	cl_assert_equal_s("one", first);
+	cl_assert_equal_s("two", argz[0]);
+	cl_assert_equal_s("three", argz[1]);
+	cl_assert_equal_s("four", last);
+}
+
+void test_adopt__args_then_required_choice(void)
+{
+	int foo = 0;
+	char *last = NULL, **argz = NULL;
+	adopt_opt result;
+	char *with_arg[] = { "one", "two" };
+	char *with_switch[] = { "--foo", "one", "two" };
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_ARGS,   "argz", 0, &argz, 0,   0 },
+		{ ADOPT_TYPE_SWITCH, "foo",  0, &foo,  'f', ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_ARG,    "last", 0, &last, 0,   ADOPT_USAGE_CHOICE },
+		{ 0 },
+	};
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		adopt_parse(&result, specs, with_arg, 2, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(1, result.args_len);
+	cl_assert_equal_s("one", argz[0]);
+	cl_assert_equal_s("two", last);
+
+	/* The switch was chosen, so the list takes everything */
+	last = NULL;
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		adopt_parse(&result, specs, with_switch, 3, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i('f', foo);
+	cl_assert_equal_i(2, result.args_len);
+	cl_assert_equal_s("one", argz[0]);
+	cl_assert_equal_s("two", argz[1]);
+	cl_assert_equal_p(NULL, last);
+}
+
+void test_adopt__required_choice_of_args_or_arg(void)
+{
+	char *last = NULL, **argz = NULL;
+	adopt_opt result;
+	char *args[] = { "one", "two" };
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_ARGS, "argz", 0, &argz, 0, ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_ARG,  "last", 0, &last, 0, ADOPT_USAGE_CHOICE },
+		{ 0 },
+	};
+
+	/* These are alternatives, so nothing is left for the argument */
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		adopt_parse(&result, specs, args, 2, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(2, result.args_len);
+	cl_assert_equal_p(NULL, last);
+}

@@ -75,6 +75,17 @@ typedef enum {
 	 * A collection of arguments.  This is useful when you want to take
 	 * a list of arguments, for example, multiple paths.  When specified,
 	 * the value will be set to the first argument in the list.
+	 *
+	 * This takes all the remaining arguments, except that it leaves
+	 * one for each required `ADOPT_TYPE_ARG` that follows it in the
+	 * spec list.  For example, if `paths` is followed by a required
+	 * `destination`, then for "one two three", `paths` will be "one"
+	 * and "two" and `destination` will be "three".  The required
+	 * arguments are filled first: if there are only enough for them,
+	 * the list is not given and its value is not set.
+	 *
+	 * An `ADOPT_TYPE_ARG` that follows this must be required (or be
+	 * in a required choice); one that is optional is never set.
 	 */
 	ADOPT_TYPE_ARGS,
 } adopt_type_t;
@@ -192,8 +203,10 @@ typedef struct adopt_spec {
 	 * `ADOPT_REPEATABLE_SIZE` `char *`s that every value is set in.
 	 *
 	 * If this spec is of type `ADOPT_TYPE_ARGS`, this is a pointer
-	 * to a `char **` that will be set to the remaining values
-	 * specified on the command line.
+	 * to a `char **` that will be set to the first of the values in
+	 * the list.  The list is not `NULL` terminated: the number of
+	 * values is the `args_len` of the `adopt_opt`, and values for any
+	 * required arguments that follow the list are after it.
 	 */
 	void *value;
 
@@ -291,7 +304,7 @@ typedef struct adopt_opt {
 
 	/**
 	 * If the argument is of type `ADOPT_ARGS`, this is the number of
-	 * arguments remaining.  This value is persisted even when parsing
+	 * arguments in the list.  This value is persisted even when parsing
 	 * is complete and `status` == `ADOPT_STATUS_DONE`.
 	 */
 	size_t args_len;
@@ -309,6 +322,8 @@ typedef struct adopt_parser {
 	size_t arg_idx;
 	size_t in_args;
 	size_t in_short;
+	const adopt_spec *args_spec;
+	uint64_t given;
 	unsigned int needs_sort : 1,
 	             in_literal : 1;
 } adopt_parser;

@@ -37,7 +37,10 @@ Types of options
   for example `filename.txt`.
 * Argument lists are the remainder of arguments, not prefixed
   with dashes.  For example, an array: `file1.txt`, `file2.txt`,
-  ...
+  ...  An argument list may be followed by other arguments only if
+  they are required.  For example, with a list of `paths` and then a
+  required `destination`, the last word given is the `destination`
+  and the words before it are the `paths`.
 
 Specifying command-line options
 -------------------------------

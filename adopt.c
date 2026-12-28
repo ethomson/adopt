@@ -134,11 +134,105 @@ INLINE(int) spec_is_choice(const adopt_spec *spec)
 }
 
 /*
+ * Required arguments are validated in groups: a required argument, or
+ * a required argument and the choices that follow it, one of which
+ * must be given.  Whether each group was given is a bit in a
+ * `uint64_t`, so there can be up to 64 groups.
+ */
+#define REQUIRED_GROUPS_MAX 64
+
+/*
+ * The position of the required group that `target` is in, among the
+ * required groups in `specs`, or -1 if `target` is in none.
+ */
+static int required_group(const adopt_spec specs[], const adopt_spec *target)
+{
+	const adopt_spec *spec;
+	int group = -1, in_group = 0;
+
+	/* Only a required argument or a choice can be in a group */
+	if (!(target->usage & (ADOPT_USAGE_REQUIRED | ADOPT_USAGE_CHOICE)))
+		return -1;
+
+	for (spec = specs; spec->type; ++spec) {
+		if (!in_group && (spec->usage & ADOPT_USAGE_REQUIRED)) {
+			in_group = 1;
+			group++;
+		}
+
+		if (spec == target)
+			return in_group ? group : -1;
+
+		if (!spec_is_choice(spec))
+			in_group = 0;
+	}
+
+	return -1;
+}
+
+/* Record that the required group that `spec` is in, if any, was given. */
+INLINE(void) mark_given(
+	uint64_t *given,
+	const adopt_spec specs[],
+	const adopt_spec *spec)
+{
+	int group = required_group(specs, spec);
+
+	if (group >= 0 && group < REQUIRED_GROUPS_MAX)
+		*given |= ((uint64_t)1 << group);
+}
+
+/*
+ * The next argument to fill after the argument list `args_spec`: one
+ * that is required, and whose group is not in `given`.  Adds its group
+ * to `given`.
+ */
+static const adopt_spec *next_trailing_arg(
+	uint64_t *given,
+	const adopt_spec specs[],
+	const adopt_spec *args_spec)
+{
+	const adopt_spec *spec;
+	int group;
+
+	for (spec = args_spec + 1; spec->type; ++spec) {
+		if (spec->type != ADOPT_TYPE_ARG)
+			continue;
+
+		group = required_group(specs, spec);
+
+		if (group < 0 || group >= REQUIRED_GROUPS_MAX ||
+		    (*given & ((uint64_t)1 << group)))
+			continue;
+
+		*given |= ((uint64_t)1 << group);
+		return spec;
+	}
+
+	return NULL;
+}
+
+/* Whether `target` is after an argument list in `specs`. */
+INLINE(int) follows_args(const adopt_spec specs[], const adopt_spec *target)
+{
+	const adopt_spec *spec;
+
+	for (spec = specs; spec != target; ++spec) {
+		if (spec->type == ADOPT_TYPE_ARGS)
+			return 1;
+	}
+
+	return 0;
+}
+
+/*
  * If we have a choice with switches and bare arguments, and we see
  * the switch, then we no longer expect the bare argument.
  */
 INLINE(void) consume_choices(const adopt_spec *spec, adopt_parser *parser)
 {
+	mark_given(&parser->given, parser->specs, spec);
+
 	/* back up to the beginning of the choices */
 	while (spec->type && (spec->usage & ADOPT_USAGE_CHOICE))
 		--spec;
@@ -147,7 +241,9 @@ INLINE(void) consume_choices(const adopt_spec *spec, adopt_parser *parser)
 		return;
 
 	do {
-		if (spec->type == ADOPT_TYPE_ARG)
+		/* Those after an argument list are not found by index */
+		if (spec->type == ADOPT_TYPE_ARG &&
+		    !follows_args(parser->specs, spec))
 			parser->arg_idx++;
 		++spec;
 	} while(spec->type && (spec->usage & ADOPT_USAGE_CHOICE));
@@ -318,9 +414,43 @@ done:
 	return opt->status;
 }
 
+/*
+ * We have reached an argument list.  It takes the remainder of the given
+ * arguments, which need not be examined, except for those needed by the
+ * required arguments that follow it.  Returns the length of the list,
+ * which is 0 when there are only enough for the required arguments.
+ */
+static size_t start_args(adopt_parser *parser, const adopt_spec *args_spec)
+{
+	size_t remaining = parser->args_len - parser->idx, trailing = 0;
+	uint64_t given;
+
+	parser->args_spec = args_spec;
+	parser->in_literal = 1;
+
+	/* A choice between the list and an argument is made: it's the list */
+	mark_given(&parser->given, parser->specs, args_spec);
+
+	given = parser->given;
+
+	while (next_trailing_arg(&given, parser->specs, args_spec))
+		trailing++;
+
+	parser->in_args = (remaining > trailing) ? remaining - trailing : 0;
+	return parser->in_args;
+}
+
 static adopt_status_t parse_arg(adopt_opt *opt, adopt_parser *parser)
 {
-	const adopt_spec *spec = spec_for_arg(parser);
+	const adopt_spec *spec = NULL;
+
+	if (!parser->args_spec)
+		spec = spec_for_arg(parser);
+
+	/* After the argument list, or if it's empty, fill what follows it */
+	if (parser->args_spec ||
+	    (spec && spec->type == ADOPT_TYPE_ARGS && !start_args(parser, spec)))
+		spec = next_trailing_arg(&parser->given, parser->specs, parser->args_spec);
 
 	opt->spec = spec;
 	opt->arg = parser->args[parser->idx];
@@ -332,12 +462,7 @@ static adopt_status_t parse_arg(adopt_opt *opt, adopt_parser *parser)
 		if (spec->value)
 			*((char ***)spec->value) = &parser->args[parser->idx];
 
-		/*
-		 * We have started a list of arguments; the remainder of
-		 * given arguments need not be examined.
-		 */
-		parser->in_args = (parser->args_len - parser->idx);
-		parser->idx = parser->args_len;
+		parser->idx += parser->in_args;
 		opt->args_len = parser->in_args;
 		opt->status = ADOPT_STATUS_OK;
 	} else {
@@ -526,48 +651,12 @@ adopt_status_t adopt_parser_next(adopt_opt *opt, adopt_parser *parser)
 	 * remaining items on the command line are arguments.  In GNU
 	 * mode, there may be long or short options after this.  Sort any
 	 * options up to this position then re-parse the current position.
+	 * After a "--" there are only arguments, so keep their order.
 	 */
-	if (parser->needs_sort && sort_gnu_style(parser))
+	if (parser->needs_sort && !parser->in_literal && sort_gnu_style(parser))
 		return adopt_parser_next(opt, parser);
 
 	return parse_arg(opt, parser);
-}
-
-/*
- * Required arguments are validated in groups: a required argument, or
- * a required argument and the choices that follow it, one of which
- * must be given.  Whether each group was given is a bit in a
- * `uint64_t`, so there can be up to 64 groups.
- */
-#define REQUIRED_GROUPS_MAX 64
-
-/*
- * The position of the required group that `target` is in, among the
- * required groups in `specs`, or -1 if `target` is in none.
- */
-static int required_group(const adopt_spec specs[], const adopt_spec *target)
-{
-	const adopt_spec *spec;
-	int group = -1, in_group = 0;
-
-	/* Only a required argument or a choice can be in a group */
-	if (!(target->usage & (ADOPT_USAGE_REQUIRED | ADOPT_USAGE_CHOICE)))
-		return -1;
-
-	for (spec = specs; spec->type; ++spec) {
-		if (!in_group && (spec->usage & ADOPT_USAGE_REQUIRED)) {
-			in_group = 1;
-			group++;
-		}
-
-		if (spec == target)
-			return in_group ? group : -1;
-
-		if (!spec_is_choice(spec))
-			in_group = 0;
-	}
-
-	return -1;
 }
 
 static size_t required_groups(const adopt_spec specs[])
@@ -637,7 +726,6 @@ adopt_status_t adopt_parse(
 {
 	adopt_parser parser;
 	uint64_t given = 0;
-	int group;
 
 	adopt_parser_init(&parser, specs, args, args_len, flags);
 
@@ -658,8 +746,7 @@ adopt_status_t adopt_parse(
 		if ((opt->spec->usage & ADOPT_USAGE_STOP_PARSING))
 			return (opt->status = ADOPT_STATUS_DONE);
 
-		if ((group = required_group(specs, opt->spec)) >= 0)
-			given |= ((uint64_t)1 << group);
+		mark_given(&given, specs, opt->spec);
 	}
 
 	return validate_required(opt, specs, given);

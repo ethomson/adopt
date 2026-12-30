@@ -75,7 +75,11 @@ INLINE(const adopt_spec *) spec_for_long(
 		    strncmp(arg, spec->name, eql_pos) == 0 &&
 		    spec->name[eql_pos] == '\0') {
 			*has_value = 1;
-			*value = arg[eql_pos + 1] ? &arg[eql_pos + 1] : NULL;
+			*value = &arg[eql_pos + 1];
+
+			if (!**value && !(spec->usage & ADOPT_USAGE_VALUE_EMPTY))
+				*value = NULL;
+
 			return spec;
 		}
 	}

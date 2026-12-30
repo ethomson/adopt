@@ -161,6 +161,14 @@ typedef enum {
 	 * string, so that each time the option is given is in the array.
 	 */
 	ADOPT_USAGE_REPEATABLE = (1u << 6),
+
+	/**
+	 * The argument's value may be empty: "--name=" is the option
+	 * "--name" with an empty string as its value.  The value is still
+	 * required, unlike `ADOPT_USAGE_VALUE_OPTIONAL`, so "--name" alone
+	 * is missing its value.  Without this, "--name=" is, too.
+	 */
+	ADOPT_USAGE_VALUE_EMPTY = (1u << 7),
 } adopt_usage_t;
 
 /**

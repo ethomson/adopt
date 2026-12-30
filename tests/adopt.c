@@ -379,6 +379,45 @@ void test_adopt__long_values5(void)
 	cl_assert_equal_s(NULL, bar);
 }
 
+void test_adopt__empty_value(void)
+{
+	char *foo = NULL, *bar = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE, "foo", 'f', &foo, 0, ADOPT_USAGE_VALUE_EMPTY },
+		{ ADOPT_TYPE_VALUE, "bar", 'b', &bar, 0 },
+		{ 0 }
+	};
+
+	char *args1[] = { "--foo=", "--bar=baz" };
+	adopt_expected expected1[] = {
+		{ &specs[0], "" },
+		{ &specs[1], "baz" },
+	};
+
+	char *args2[] = { "--foo", "baz" };
+	adopt_expected expected2[] = {
+		{ &specs[0], "baz" },
+	};
+
+	char *missing1[] = { "--foo" };
+	char *missing2[] = { "-f" };
+	char *missing3[] = { "--bar=" };
+
+	/* Parse --foo= --bar=baz */
+	test_parse(specs, args1, 2, expected1, 2);
+	cl_assert_equal_s("", foo);
+	cl_assert_equal_s("baz", bar);
+
+	/* Parse --foo baz */
+	test_parse(specs, args2, 2, expected2, 1);
+	cl_assert_equal_s("baz", foo);
+
+	test_returns_missing_value(specs, missing1, 1);
+	test_returns_missing_value(specs, missing2, 1);
+	test_returns_missing_value(specs, missing3, 1);
+}
+
 void test_adopt__returns_missing_value(void)
 {
 	char *foo = NULL, *bar = NULL;

@@ -2015,3 +2015,121 @@ void test_adopt__literal_between_required_args(void)
 	cl_assert_equal_s("two", first);
 	cl_assert_equal_s("three", last);
 }
+
+void test_adopt__number(void)
+{
+	int foo = 0;
+	char *count = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo",   'f', &foo,   'f' },
+		{ ADOPT_TYPE_VALUE,  "count", 'n', &count, 0   },
+		{ ADOPT_TYPE_NUMBER, NULL,    0,   &count, 0   },
+		{ 0 }
+	};
+
+	char *args1[] = { "-5" };
+	char *args2[] = { "-f", "-120", "--foo" };
+	char *args3[] = { "-n", "3", "-05" };
+	char *args4[] = { "-5", "-n3" };
+	char *args5[] = { "-n", "-5" };
+	adopt_expected expected1[] = { { &specs[2], "5" } };
+	adopt_expected expected2[] = { { &specs[0], NULL }, { &specs[2], "120" }, { &specs[0], NULL } };
+	adopt_expected expected3[] = { { &specs[1], "3" }, { &specs[2], "05" } };
+	adopt_expected expected4[] = { { &specs[2], "5" }, { &specs[1], "3" } };
+	adopt_expected expected5[] = { { &specs[1], "-5" } };
+
+	test_parse(specs, args1, 1, expected1, 1);
+	cl_assert_equal_s("5", count);
+
+	test_parse(specs, args2, 3, expected2, 3);
+	cl_assert_equal_s("120", count);
+
+	/* The last one given is kept, when they set the same value */
+	test_parse(specs, args3, 3, expected3, 2);
+	cl_assert_equal_s("05", count);
+
+	test_parse(specs, args4, 2, expected4, 2);
+	cl_assert_equal_s("3", count);
+
+	/* A value can still look like a number option */
+	test_parse(specs, args5, 2, expected5, 1);
+	cl_assert_equal_s("-5", count);
+}
+
+static void test_unknown_option(const adopt_spec specs[], char *arg)
+{
+	adopt_opt result;
+
+	cl_assert_equal_i(ADOPT_STATUS_UNKNOWN_OPTION,
+		adopt_parse(&result, specs, &arg, 1, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_s(arg, result.arg);
+}
+
+void test_adopt__number_is_entire_argument(void)
+{
+	int foo = 0;
+	char *count = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "foo", 'f', &foo,   'f' },
+		{ ADOPT_TYPE_NUMBER, NULL,  0,   &count, 0   },
+		{ 0 }
+	};
+	adopt_spec without_number[] = {
+		{ ADOPT_TYPE_SWITCH, "foo", 'f', &foo,   'f' },
+		{ 0 }
+	};
+
+	test_unknown_option(specs, "-5f");
+	test_unknown_option(specs, "-f5");
+	test_unknown_option(specs, "-5.0");
+	test_unknown_option(specs, "-+5");
+	test_unknown_option(specs, "--5");
+	cl_assert_equal_p(NULL, count);
+
+	test_unknown_option(without_number, "-5");
+}
+
+void test_adopt__number_gnustyle(void)
+{
+	char *count = NULL, **argz = NULL;
+	char *args[] = { "one", "-5", "two", "--", "-6" };
+	adopt_opt result;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_NUMBER,  NULL,   0, &count, 0 },
+		{ ADOPT_TYPE_LITERAL },
+		{ ADOPT_TYPE_ARGS,    "argz", 0, &argz,  0 },
+		{ 0 }
+	};
+
+	/* The number doesn't take the argument that follows it */
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		adopt_parse(&result, specs, args, 3, ADOPT_PARSE_FORCE_GNU));
+	cl_assert_equal_s("5", count);
+	cl_assert_equal_i(2, result.args_len);
+	cl_assert_equal_s("one", argz[0]);
+	cl_assert_equal_s("two", argz[1]);
+
+	/* After a "--", it's an argument */
+	count = NULL;
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		adopt_parse(&result, specs, &args[3], 2, ADOPT_PARSE_FORCE_GNU));
+	cl_assert_equal_p(NULL, count);
+	cl_assert_equal_i(1, result.args_len);
+	cl_assert_equal_s("-6", argz[0]);
+}
+
+void test_adopt__number_usage(void)
+{
+	char *count = NULL;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_VALUE,  "count", 'n', &count, 0, 0, "n" },
+		{ ADOPT_TYPE_NUMBER, NULL,    0,   &count, 0, ADOPT_USAGE_CHOICE, "n" },
+		{ 0 }
+	};
+
+	test_usage(specs, "usage: cmd [-n <n>|-<n>]\n");
+}

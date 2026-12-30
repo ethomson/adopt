@@ -30,6 +30,8 @@ Types of options
   `--long` and `--short` will update.
 * Values are options that take a value, for example `-m 2` or
   `--level=2`.
+* Numbers are options that are only a dash and a number, for example
+  `-5`.  This is often a shorthand for a value option, like `-n 5`.
 * Literal separators are bare double-dashes, `--` as a lone
   word, indicating that further words will be treated as
   arguments (even if they begin with a dash).

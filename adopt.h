@@ -53,6 +53,17 @@ typedef enum {
 	ADOPT_TYPE_VALUE,
 
 	/**
+	 * A number given as an option itself, like the "-5" in "head -5".
+	 * The `value` pointer will be set to the digits, without the dash.
+	 * This is often a shorthand for an `ADOPT_TYPE_VALUE`: both can
+	 * have the same `value` pointer, so that "-5" is the same as "-n 5".
+	 *
+	 * The whole argument must be the number; it cannot be combined with
+	 * other short options.  The `name` and `alias` are not used.
+	 */
+	ADOPT_TYPE_NUMBER,
+
+	/**
 	 * A bare "--" that indicates that arguments following this are
 	 * literal.  This allows callers to specify things that might
 	 * otherwise look like options, for example to operate on a file
@@ -202,7 +213,7 @@ typedef struct adopt_spec {
 	 * the value will be incremented by 1.
 	 *
 	 * If this spec is of type `ADOPT_TYPE_VALUE`,
-	 * `ADOPT_TYPE_VALUE_OPTIONAL`, or `ADOPT_TYPE_ARG`, this is
+	 * `ADOPT_TYPE_NUMBER`, or `ADOPT_TYPE_ARG`, this is
 	 * a pointer to a `char *` that will be set to the value
 	 * specified on the command line.  If the spec has the usage
 	 * `ADOPT_USAGE_REPEATABLE`, this is instead an array of
@@ -234,8 +245,8 @@ typedef struct adopt_spec {
 	/**
 	 * The name of the value, provided when creating usage information.
 	 * This is required only for the functions that display usage
-	 * information and only when a spec is of type `ADOPT_TYPE_VALUE,
-	 * `ADOPT_TYPE_ARG` or `ADOPT_TYPE_ARGS``.
+	 * information and only when a spec is of type `ADOPT_TYPE_VALUE`,
+	 * `ADOPT_TYPE_NUMBER`, `ADOPT_TYPE_ARG` or `ADOPT_TYPE_ARGS`.
 	 */
 	const char *value_name;
 
@@ -303,7 +314,7 @@ typedef struct adopt_opt {
 	char *arg;
 
 	/**
-	 * If the spec is of type `ADOPT_VALUE` or `ADOPT_VALUE_OPTIONAL`,
+	 * If the spec is of type `ADOPT_TYPE_VALUE` or `ADOPT_TYPE_NUMBER`,
 	 * this is the value provided to the argument.
 	 */
 	char *value;

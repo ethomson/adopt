@@ -32,6 +32,10 @@
 	 (x)->type == ADOPT_TYPE_SWITCH || \
 	 (x)->type == ADOPT_TYPE_VALUE)
 
+#define spec_has_value(x) \
+	((x)->type == ADOPT_TYPE_VALUE || \
+	 (x)->type == ADOPT_TYPE_NUMBER)
+
 INLINE(const adopt_spec *) spec_for_long(
 	int *is_negated,
 	int *has_value,
@@ -79,14 +83,43 @@ INLINE(const adopt_spec *) spec_for_long(
 	return NULL;
 }
 
+INLINE(int) is_number(const char *arg)
+{
+	if (!*arg)
+		return 0;
+
+	while (*arg >= '0' && *arg <= '9')
+		arg++;
+
+	return !*arg;
+}
+
+/*
+ * Find the spec for the short option at the given position in `arg`,
+ * which is not 0 when it follows others, like the "b" in "-ab".
+ */
 INLINE(const adopt_spec *) spec_for_short(
 	const char **value,
 	const adopt_parser *parser,
-	const char *arg)
+	const char *arg,
+	size_t pos)
 {
 	const adopt_spec *spec;
 
+	/* Skip the dash */
+	arg += 1 + pos;
+
 	for (spec = parser->specs; spec->type; ++spec) {
+		/* Handle -5, where the entire argument is a number */
+		if (spec->type == ADOPT_TYPE_NUMBER) {
+			if (pos == 0 && is_number(arg)) {
+				*value = arg;
+				return spec;
+			}
+
+			continue;
+		}
+
 		/* Handle -svalue short options with a value */
 		if (spec->type == ADOPT_TYPE_VALUE &&
 		    arg[0] == spec->alias &&
@@ -381,7 +414,7 @@ static adopt_status_t parse_short(adopt_opt *opt, adopt_parser *parser)
 
 	opt->arg = arg;
 
-	if ((spec = spec_for_short(&value, parser, &arg[1 + parser->in_short])) == NULL) {
+	if ((spec = spec_for_short(&value, parser, arg, parser->in_short)) == NULL) {
 		opt->spec = NULL;
 		opt->status = ADOPT_STATUS_UNKNOWN_OPTION;
 		goto done;
@@ -406,12 +439,16 @@ static adopt_status_t parse_short(adopt_opt *opt, adopt_parser *parser)
 			opt->value = parser->args[parser->idx++];
 	}
 
+	/* The digits in "-5" */
+	else if (spec->type == ADOPT_TYPE_NUMBER)
+		opt->value = (char *)value;
+
 	/*
 	 * Handle compressed short arguments, like "-fbcd"; see if there's
 	 * another character after the one we processed.  If not, advance
 	 * the parser index.
 	 */
-	if (spec->type != ADOPT_TYPE_VALUE && arg[2 + parser->in_short] != '\0') {
+	if (!spec_has_value(spec) && arg[2 + parser->in_short] != '\0') {
 		parser->in_short++;
 		parser->idx--;
 	} else {
@@ -423,7 +460,7 @@ static adopt_status_t parse_short(adopt_opt *opt, adopt_parser *parser)
 	    !opt->value &&
 	    !(spec->usage & ADOPT_USAGE_VALUE_OPTIONAL))
 		opt->status = ADOPT_STATUS_MISSING_VALUE;
-	else if (spec->type == ADOPT_TYPE_VALUE)
+	else if (spec_has_value(spec))
 		opt->status = store_value(opt);
 	else
 		opt->status = ADOPT_STATUS_OK;
@@ -583,14 +620,14 @@ INLINE(const adopt_spec *) spec_for_sort(
 	}
 
 	else if (strncmp(arg, "-", 1) == 0 && arg[1] != '\0') {
-		spec = spec_for_short(&value, parser, &arg[1]);
+		spec = spec_for_short(&value, parser, arg, 0);
 
 		/*
 		 * Advance through compressed short arguments to see if
 		 * the last one has a value, eg "-xvffilename".
 		 */
 		while (spec && !value && arg[1 + ++idx] != '\0')
-			spec = spec_for_short(&value, parser, &arg[1 + idx]);
+			spec = spec_for_short(&value, parser, arg, idx);
 
 		*needs_value = (value == NULL);
 	}
@@ -832,6 +869,8 @@ static int spec_name_fprint(FILE *file, const adopt_spec *spec)
 		error = fprintf(file, "%s", spec->value_name);
 	else if (spec->type == ADOPT_TYPE_ARGS)
 		error = fprintf(file, "%s", spec->value_name);
+	else if (spec->type == ADOPT_TYPE_NUMBER)
+		error = fprintf(file, "-<%s>", spec->value_name);
 	else if (spec->alias && !(spec->usage & ADOPT_USAGE_SHOW_LONG))
 		error = fprintf(file, "-%c", spec->alias);
 	else
@@ -974,6 +1013,8 @@ int adopt_usage_fprint(
 			error = fprintf(file, "--%s=<%s>", spec->name, spec->value_name);
 		else if (spec->type == ADOPT_TYPE_VALUE)
 			error = fprintf(file, "--%s[=<%s>]", spec->name, spec->value_name);
+		else if (spec->type == ADOPT_TYPE_NUMBER)
+			error = fprintf(file, "-<%s>", spec->value_name);
 		else if (spec->type == ADOPT_TYPE_ARG)
 			error = fprintf(file, "<%s>", spec->value_name);
 		else if (spec->type == ADOPT_TYPE_ARGS)

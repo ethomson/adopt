@@ -1906,3 +1906,112 @@ void test_adopt__required_choice_of_args_or_arg(void)
 	cl_assert_equal_i(2, result.args_len);
 	cl_assert_equal_p(NULL, last);
 }
+
+/* Parse with specs: [-v] [<revs>...] [--] <file>, like "blame" */
+static adopt_status_t parse_separated(
+	char ***revs,
+	char **file,
+	adopt_opt *result,
+	char **args,
+	size_t args_len)
+{
+	static int verbose;
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_SWITCH, "verbose", 'v', &verbose, 1 },
+		{ ADOPT_TYPE_ARGS, "revs", 0, revs, 0, 0, "revs" },
+		{ ADOPT_TYPE_LITERAL },
+		{ ADOPT_TYPE_ARG, "file", 0, file, 0, ADOPT_USAGE_REQUIRED, "file" },
+		{ 0 },
+	};
+
+	*revs = NULL;
+	*file = NULL;
+
+	return adopt_parse(result, specs, args, args_len, ADOPT_PARSE_FORCE_GNU);
+}
+
+void test_adopt__literal_ends_args(void)
+{
+	char **revs, *file;
+	adopt_opt result;
+	char *without[] = { "one", "two", "file" };
+	char *with[] = { "one", "two", "--", "file" };
+	char *options[] = { "one", "-v", "--", "-v" };
+	char *only_file[] = { "--", "file" };
+	char *twice[] = { "one", "--", "--" };
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_separated(&revs, &file, &result, without, 3));
+	cl_assert_equal_i(2, result.args_len);
+	cl_assert_equal_s("file", file);
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_separated(&revs, &file, &result, with, 4));
+	cl_assert_equal_i(2, result.args_len);
+	cl_assert_equal_s("one", revs[0]);
+	cl_assert_equal_s("two", revs[1]);
+	cl_assert_equal_s("file", file);
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_separated(&revs, &file, &result, options, 4));
+	cl_assert_equal_i(1, result.args_len);
+	cl_assert_equal_s("one", revs[0]);
+	cl_assert_equal_s("-v", file);
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_separated(&revs, &file, &result, only_file, 2));
+	cl_assert_equal_i(0, result.args_len);
+	cl_assert_equal_p(NULL, revs);
+	cl_assert_equal_s("file", file);
+
+	/* Only the first "--" is the separator */
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		parse_separated(&revs, &file, &result, twice, 3));
+	cl_assert_equal_i(1, result.args_len);
+	cl_assert_equal_s("--", file);
+}
+
+void test_adopt__literal_ends_args_wrong_count(void)
+{
+	char **revs, *file;
+	adopt_opt result;
+	char *too_few[] = { "one", "two", "--" };
+	char *too_many[] = { "one", "--", "file", "extra" };
+	char *too_many_only[] = { "--", "file", "extra" };
+
+	/* The last of the list is not taken as the argument */
+	cl_assert_equal_i(ADOPT_STATUS_MISSING_ARGUMENT,
+		parse_separated(&revs, &file, &result, too_few, 3));
+	cl_assert_equal_p(NULL, file);
+
+	cl_assert_equal_i(ADOPT_STATUS_UNKNOWN_OPTION,
+		parse_separated(&revs, &file, &result, too_many, 4));
+	cl_assert_equal_s("extra", result.arg);
+
+	cl_assert_equal_i(ADOPT_STATUS_UNKNOWN_OPTION,
+		parse_separated(&revs, &file, &result, too_many_only, 3));
+	cl_assert_equal_s("extra", result.arg);
+}
+
+void test_adopt__literal_between_required_args(void)
+{
+	char **argz = NULL, *first = NULL, *last = NULL;
+	adopt_opt result;
+	char *args[] = { "one", "two", "--", "three" };
+
+	adopt_spec specs[] = {
+		{ ADOPT_TYPE_ARGS, "argz",  0, &argz,  0, 0 },
+		{ ADOPT_TYPE_ARG,  "first", 0, &first, 0, ADOPT_USAGE_REQUIRED },
+		{ ADOPT_TYPE_LITERAL },
+		{ ADOPT_TYPE_ARG,  "last",  0, &last,  0, ADOPT_USAGE_REQUIRED },
+		{ 0 },
+	};
+
+	cl_assert_equal_i(ADOPT_STATUS_DONE,
+		adopt_parse(&result, specs, args, 4, ADOPT_PARSE_DEFAULT));
+	cl_assert_equal_i(1, result.args_len);
+	cl_assert_equal_s("one", argz[0]);
+	cl_assert_equal_s("two", first);
+	cl_assert_equal_s("three", last);
+}

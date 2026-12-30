@@ -40,7 +40,8 @@ Types of options
   ...  An argument list may be followed by other arguments only if
   they are required.  For example, with a list of `paths` and then a
   required `destination`, the last word given is the `destination`
-  and the words before it are the `paths`.
+  and the words before it are the `paths`.  With a literal separator
+  between the two, a `--` on the command line ends the list.
 
 Specifying command-line options
 -------------------------------

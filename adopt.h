@@ -86,6 +86,12 @@ typedef enum {
 	 *
 	 * An `ADOPT_TYPE_ARG` that follows this must be required (or be
 	 * in a required choice); one that is optional is never set.
+	 *
+	 * If there is an `ADOPT_TYPE_LITERAL` between this and a required
+	 * `ADOPT_TYPE_ARG`, then a "--" on the command line ends the list,
+	 * and is not in it: everything before the "--" is the list, and
+	 * everything after it is for the arguments that follow.  When the
+	 * "--" is not given, the list is as described above.
 	 */
 	ADOPT_TYPE_ARGS,
 } adopt_type_t;
@@ -323,6 +329,7 @@ typedef struct adopt_parser {
 	size_t in_args;
 	size_t in_short;
 	const adopt_spec *args_spec;
+	const adopt_spec *separator;
 	uint64_t given;
 	unsigned int needs_sort : 1,
 	             in_literal : 1;

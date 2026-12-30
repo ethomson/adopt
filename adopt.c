@@ -226,6 +226,21 @@ INLINE(int) follows_args(const adopt_spec specs[], const adopt_spec *target)
 }
 
 /*
+ * Whether `spec` is a "--" that separates an argument list from required
+ * arguments that follow it, so that giving it ends the list.
+ */
+INLINE(int) is_args_separator(
+	const adopt_spec specs[],
+	const adopt_spec *spec)
+{
+	uint64_t given = 0;
+
+	return spec->type == ADOPT_TYPE_LITERAL &&
+	       follows_args(specs, spec) &&
+	       next_trailing_arg(&given, specs, spec) != NULL;
+}
+
+/*
  * If we have a choice with switches and bare arguments, and we see
  * the switch, then we no longer expect the bare argument.
  */
@@ -314,8 +329,13 @@ static adopt_status_t parse_long(adopt_opt *opt, adopt_parser *parser)
 	opt->spec = spec;
 
 	/* Future options parsed as literal */
-	if (spec->type == ADOPT_TYPE_LITERAL)
+	if (spec->type == ADOPT_TYPE_LITERAL) {
 		parser->in_literal = 1;
+
+		/* The argument list ended before it started; it's empty */
+		if (is_args_separator(parser->specs, spec))
+			parser->args_spec = spec;
+	}
 
 	/* --bool or --no-bool */
 	else if (spec->type == ADOPT_TYPE_BOOL && spec->value)
@@ -417,12 +437,15 @@ done:
 /*
  * We have reached an argument list.  It takes the remainder of the given
  * arguments, which need not be examined, except for those needed by the
- * required arguments that follow it.  Returns the length of the list,
- * which is 0 when there are only enough for the required arguments.
+ * required arguments that follow it.  If a "--" separates the list from
+ * those arguments, and it was given, then the list ends there.  Returns
+ * the length of the list, which is 0 when there are only enough for the
+ * required arguments.
  */
 static size_t start_args(adopt_parser *parser, const adopt_spec *args_spec)
 {
-	size_t remaining = parser->args_len - parser->idx, trailing = 0;
+	const adopt_spec *spec;
+	size_t remaining = parser->args_len - parser->idx, trailing = 0, i;
 	uint64_t given;
 
 	parser->args_spec = args_spec;
@@ -431,9 +454,23 @@ static size_t start_args(adopt_parser *parser, const adopt_spec *args_spec)
 	/* A choice between the list and an argument is made: it's the list */
 	mark_given(&parser->given, parser->specs, args_spec);
 
+	for (spec = args_spec + 1; spec->type; ++spec) {
+		if (is_args_separator(parser->specs, spec))
+			break;
+	}
+
+	for (i = 0; spec->type && i < remaining; i++) {
+		if (strcmp(parser->args[parser->idx + i], "--") == 0) {
+			parser->separator = spec;
+			remaining = i;
+		}
+	}
+
 	given = parser->given;
 
-	while (next_trailing_arg(&given, parser->specs, args_spec))
+	/* Arguments after the separator are not taken from before it */
+	while ((spec = next_trailing_arg(&given, parser->specs, args_spec)) &&
+	       (!parser->separator || spec < parser->separator))
 		trailing++;
 
 	parser->in_args = (remaining > trailing) ? remaining - trailing : 0;
@@ -443,6 +480,19 @@ static size_t start_args(adopt_parser *parser, const adopt_spec *args_spec)
 static adopt_status_t parse_arg(adopt_opt *opt, adopt_parser *parser)
 {
 	const adopt_spec *spec = NULL;
+
+	/* The "--" that ends an argument list; fill what follows it */
+	if (parser->separator &&
+	    strcmp(parser->args[parser->idx], "--") == 0) {
+		opt->spec = parser->separator;
+		opt->arg = parser->args[parser->idx++];
+		opt->status = ADOPT_STATUS_OK;
+
+		parser->args_spec = parser->separator;
+		parser->separator = NULL;
+
+		return opt->status;
+	}
 
 	if (!parser->args_spec)
 		spec = spec_for_arg(parser);
